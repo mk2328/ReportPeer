@@ -12,6 +12,7 @@ from fields import (
     insert_style_ref
 )
 
+
 # Load Template
 doc = Document("template.docx")
 
@@ -370,53 +371,67 @@ def add_front_matter_page(title):
 
     current_chapter = old_chapter
 
+
 # ======================================================
-# ADD BULLET POINTS (REAL MS WORD BULLETS)
+# ADD BULLET POINTS (1.5 SPACING & DYNAMIC INDENTATION)
 # ======================================================
-# ======================================================
-# ADD BULLET POINTS (WITH GUARANTEED SYMBOLS & 1.0 SPACING)
-# ======================================================
-def add_bullet_point(text, level=1):
+def add_bullet_point(text, level=1, heading_level=2):
     """
-    Adds a bullet point. If the template is missing native styles, 
-    it manually injects the bullet symbol with perfect hanging indents.
+    level: Bullet depth (1, 2, 3...)
+    heading_level: Context (1 or 2 uses 0.5" indent, 3+ uses 0.75" indent)
     """
-    # Bullet symbols for different levels
-    bullet_chars = {1: '\u2022', 2: 'o', 3: '\u25AA'} # •, o, ▪
+    bullet_chars = {1: '\u2022', 2: 'o', 3: '\u25AA'}
     bullet_char = bullet_chars.get(level, '\u2022')
     
-    style_name = 'List Bullet' if level == 1 else f'List Bullet {level}'
+    p = doc.add_paragraph()
+    p.style = doc.styles['Normal']
     
-    try:
-        # Puraani koshish: Native Word Style use karne ki
-        p = doc.add_paragraph(style=style_name)
-        run = p.add_run(text)
-    except KeyError:
-        # Nayi koshish: Agar template mein style nahi hai, to manually banayein
-        p = doc.add_paragraph(style='Normal')
-        
-        # Perfect Hanging Indent setup (jaise real MS Word mein hota hai)
-        pf = p.paragraph_format
-        pf.left_indent = Inches(0.25 * level + 0.25)
-        pf.first_line_indent = Inches(-0.25)
-        
-        # Manually inject bullet symbol and a tab space
-        bullet_run = p.add_run(f"{bullet_char}\t")
-        force_times_new_roman(bullet_run)
-        
-        # Ab actual text add karein
-        run = p.add_run(text)
-        
-    # Font properties apply karein
+    # 1. DYNAMIC INDENTATION LOGIC
+    # Agar heading level 1 ya 2 hai, to base 0.5", warna 0.75"
+    base_indent = 0.5 if heading_level <= 2 else 0.75
+    
+    pf = p.paragraph_format
+    # Bullet ka starting point: Base Indent + level offset
+    pf.left_indent = Inches(base_indent + (0.25 * (level - 1)))
+    # Hanging indent taake text bullet ke neeche na jaye
+    pf.first_line_indent = Inches(-0.20)
+    
+    pf.tab_stops.add_tab_stop(pf.left_indent)
+    
+    # 2. Add Bullet
+    bullet_run = p.add_run(f"{bullet_char}\t")
+    force_times_new_roman(bullet_run)
+    
+    # 3. Add Text
+    run = p.add_run(text)
     force_times_new_roman(run)
     run.font.size = Pt(12)
     run.font.color.rgb = RGBColor(0, 0, 0)
     
-    # Paragraph Formatting (Sirf Bullets ke liye 1.0 Spacing)
-    pf = p.paragraph_format
-    pf.line_spacing = 1.0  # Pehle ye 1.5 tha, ab explicitly 1.0 hai
-    pf.space_before = Pt(0)
-    pf.space_after = Pt(0)
+    # 4. --- XML OVERRIDE: 1.5 SPACING & NO GAPS ---
+    pPr = p._element.get_or_add_pPr()
+    
+    # Remove old spacing
+    spacing = pPr.find(qn('w:spacing'))
+    if spacing is not None:
+        pPr.remove(spacing)
+        
+    spacing = OxmlElement('w:spacing')
+    spacing.set(qn('w:before'), "0")
+    spacing.set(qn('w:after'), "0")
+    spacing.set(qn('w:beforeAutospacing'), "0")
+    spacing.set(qn('w:afterAutospacing'), "0")
+    spacing.set(qn('w:line'), "360")  # 360 twips = 1.5 line spacing
+    spacing.set(qn('w:lineRule'), "auto")
+    pPr.append(spacing)
+    
+    # Disable Snap to Grid
+    snapToGrid = pPr.find(qn('w:snapToGrid'))
+    if snapToGrid is None:
+        snapToGrid = OxmlElement('w:snapToGrid')
+        pPr.append(snapToGrid)
+    snapToGrid.set(qn('w:val'), '0')
+    
     pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     
     return p
@@ -647,12 +662,19 @@ def add_figure(image_path, caption):
     pf.space_after = Pt(fig_cfg["space_after_caption"])
 
 # ======================================================
-# ADD TABLE
+# ADD TABLE (WITH SMART SPACING)
 # ======================================================
 def add_custom_table(data, columns, caption=None):
-    # 1. Add vertical space BEFORE the table
-    doc.add_paragraph() 
+    # SMART SPACING: 
+    # Agar document mein already paragraphs hain, to table se pehle 1 space add karo
+    # Isse tables aapas mein ya headings se chipkenge nahi.
+    if len(doc.paragraphs) > 0:
+        doc.add_paragraph() 
     
+    # 1. ADD CAPTION FIRST
+    if caption:
+        add_table_caption(caption, current_chapter)
+        
     # 2. Create the table
     table = doc.add_table(rows=1, cols=len(columns))
     
@@ -696,13 +718,8 @@ def add_custom_table(data, columns, caption=None):
                 run = paragraph.add_run()
             force_times_new_roman(run)
             paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
-
-    # 3. Add caption AFTER the table (Passing current_chapter)
-    if caption:
-        add_table_caption(caption, current_chapter)
         
     return table
-
 
 
 def add_list_of_tables():
@@ -749,32 +766,64 @@ def add_list_of_tables():
 
 def add_table_caption(caption_text, chapter_num):
     p = doc.add_paragraph()
-    apply_caption_style(p) # <--- Apply style
+    apply_caption_style(p) 
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     
+   
+    # 1. First part: "Table X."
     run = p.add_run(f"Table {chapter_num}.")
     force_times_new_roman(run)
     run.bold = False
+    run.italic = True
     
+    # 2. Sequence part
     seq_run = insert_seq(p, "Table \\s 1") 
     force_times_new_roman(seq_run)
     seq_run.bold = False
+    seq_run.italic = True
 
+
+    # 3. Text part
     run = p.add_run(". " + caption_text)
     force_times_new_roman(run)
     run.bold = False
-
-
+    run.italic = True
+  
+# ======================================================
+# FIX TOC FONT (TOC 1, TOC 2, TOC 3)
+# ======================================================
+def configure_toc_styles():
+    for i in range(1, 4): # TOC 1, TOC 2, TOC 3
+        try:
+            style = doc.styles[f"TOC {i}"]
+            style.font.name = "Times New Roman"
+            
+            # rFonts set karna zaroori hai taake Word override na kare
+            rPr = style.element.get_or_add_rPr()
+            rFonts = rPr.get_or_add_rFonts()
+            rFonts.set(qn("w:ascii"), "Times New Roman")
+            rFonts.set(qn("w:hAnsi"), "Times New Roman")
+            rFonts.set(qn("w:cs"), "Times New Roman")
+        except Exception:
+            pass 
 
 def apply_caption_style(paragraph):
     try:
-        paragraph.style = doc.styles['Caption']
+        # Check agar 'Caption' style pehle se exist karta hai
+        style = doc.styles['Caption']
     except KeyError:
         # Agar template mein Caption style na ho, to create karein
         style = doc.styles.add_style('Caption', 1) # 1 = Paragraph Style
-        style.font.name = 'Times New Roman'
-        style.font.size = Pt(12)
-        paragraph.style = style
+    
+    # Ab style ki properties set karein (Global update)
+    style.font.name = 'Times New Roman'
+    style.font.size = Pt(12)
+    style.font.italic = True
+    
+    # Finally, paragraph par style apply karein
+    paragraph.style = style
+
+
 
 # ======================================================
 # DOCUMENT PAGES BUILDING SEQUENCE
@@ -845,9 +894,16 @@ add_body_text(
     "The proposed system provides numerous benefits to educational institutions by automating routine administrative and academic processes. It significantly reduces paperwork, minimizes human errors, improves data accuracy, and accelerates information processing. The centralized database ensures that all authorized users can access updated information whenever required."
 )
 
-add_body_text(
-    "In addition, the system enhances communication between students, faculty members, and administrators while supporting better decision-making through comprehensive reports and analytics. The implementation of role-based access control and secure authentication mechanisms further improves the confidentiality and integrity of institutional data."
-)
+# Adding Level 1 Bullets (Main bullets)
+add_bullet_point("Login with username and password.", level=1 ,heading_level=2)
+add_bullet_point("Role-based access control for different users.", level=1,heading_level=2)
+
+# Adding Level 2 Bullets (Nested bullets)
+add_bullet_point("Administrator access.", level=2, heading_level=2)
+add_bullet_point("Faculty access.", level=2, heading_level=2)
+add_bullet_point("Student access.", level=2, heading_level=2)
+
+add_bullet_point("Password encryption using SHA-256.", level=1, heading_level=2)
 
 
 add_heading("BACKGROUND STUDY", 2)
@@ -923,15 +979,15 @@ add_body_text(
 )
 
 # Adding Level 1 Bullets (Main bullets)
-add_bullet_point("Login with username and password.", level=1)
-add_bullet_point("Role-based access control for different users.", level=1)
+add_bullet_point("Login with username and password.", level=1 ,heading_level=3)
+add_bullet_point("Role-based access control for different users.", level=1,heading_level=3)
 
 # Adding Level 2 Bullets (Nested bullets)
-add_bullet_point("Administrator access.", level=2)
-add_bullet_point("Faculty access.", level=2)
-add_bullet_point("Student access.", level=2)
+add_bullet_point("Administrator access.", level=2, heading_level=3)
+add_bullet_point("Faculty access.", level=2, heading_level=3)
+add_bullet_point("Student access.", level=2, heading_level=3)
 
-add_bullet_point("Password encryption using SHA-256.", level=1)
+add_bullet_point("Password encryption using SHA-256.", level=1, heading_level=3)
 
 
 add_heading("FR02 – Student Management", 3)
@@ -973,28 +1029,32 @@ def update_word_fields(doc_path):
     word.Visible = False
     doc_app = word.Documents.Open(doc_path)
 
-    # 1) Resolve all body fields FIRST (this is what actually calculates
-    #    the SEQ \s 1 numbers used in the Table/Figure captions). If this
-    #    step runs after the TOC/TOF update, the lists snapshot the
-    #    placeholder "1" text instead of the real numbers.
+    # 1) Fields Update (TOC Regenerate hoga)
     doc_app.Fields.Update()
 
-    # 2) Now build the TOC / List of Figures / List of Tables — captions
-    #    in the body already contain the correct numbers at this point.
+    # 2) FORCE FONT AFTER GENERATION (Ye Step Zaroori Hai)
+    # Word ke internal Styles object ko directly set karein
+    for i in range(1, 4):
+        try:
+            style = doc_app.Styles(f"TOC {i}")
+            style.Font.Name = "Times New Roman"
+            style.Font.Size = 12 # Aap apni pasand ki size set kar sakte hain
+        except Exception as e:
+            print(f"Could not force style for TOC {i}: {e}")
+
+    # 3) TOC aur TOF ko dubara refresh karein taake styles apply ho jayen
     for toc in doc_app.TablesOfContents:
         toc.Update()
     for tof in doc_app.TablesOfFigures:
         tof.Update()
 
-    # 3) Update fields again. This second pass fixes the page numbers and
-    #    dot-leaders *inside* the TOC/TOF entries themselves (their page
-    #    numbers can shift once the lists are inserted/expanded), and is
-    #    a cheap safety net for any field left stale by step 2.
-    doc_app.Fields.Update()
-
+    # 4) Final Save
     doc_app.Save()
     doc_app.Close()
     word.Quit()
+
+    
+configure_toc_styles()
 
 OUTPUT_FILE = os.path.abspath("Final_JUW_Report_Fixed3.docx")
 doc.save(OUTPUT_FILE)
