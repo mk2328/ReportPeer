@@ -371,6 +371,60 @@ def add_front_matter_page(title):
     current_chapter = old_chapter
 
 # ======================================================
+# ADD BULLET POINTS (REAL MS WORD BULLETS)
+# ======================================================
+# ======================================================
+# ADD BULLET POINTS (WITH GUARANTEED SYMBOLS & 1.0 SPACING)
+# ======================================================
+def add_bullet_point(text, level=1):
+    """
+    Adds a bullet point. If the template is missing native styles, 
+    it manually injects the bullet symbol with perfect hanging indents.
+    """
+    # Bullet symbols for different levels
+    bullet_chars = {1: '\u2022', 2: 'o', 3: '\u25AA'} # •, o, ▪
+    bullet_char = bullet_chars.get(level, '\u2022')
+    
+    style_name = 'List Bullet' if level == 1 else f'List Bullet {level}'
+    
+    try:
+        # Puraani koshish: Native Word Style use karne ki
+        p = doc.add_paragraph(style=style_name)
+        run = p.add_run(text)
+    except KeyError:
+        # Nayi koshish: Agar template mein style nahi hai, to manually banayein
+        p = doc.add_paragraph(style='Normal')
+        
+        # Perfect Hanging Indent setup (jaise real MS Word mein hota hai)
+        pf = p.paragraph_format
+        pf.left_indent = Inches(0.25 * level + 0.25)
+        pf.first_line_indent = Inches(-0.25)
+        
+        # Manually inject bullet symbol and a tab space
+        bullet_run = p.add_run(f"{bullet_char}\t")
+        force_times_new_roman(bullet_run)
+        
+        # Ab actual text add karein
+        run = p.add_run(text)
+        
+    # Font properties apply karein
+    force_times_new_roman(run)
+    run.font.size = Pt(12)
+    run.font.color.rgb = RGBColor(0, 0, 0)
+    
+    # Paragraph Formatting (Sirf Bullets ke liye 1.0 Spacing)
+    pf = p.paragraph_format
+    pf.line_spacing = 1.0  # Pehle ye 1.5 tha, ab explicitly 1.0 hai
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    
+    return p
+
+
+
+
+# ======================================================
 # DYNAMIC TABLE OF CONTENTS GENERATION
 # ======================================================
 def add_table_of_contents():
@@ -411,7 +465,7 @@ def add_table_of_contents():
 
 def add_list_of_figures():
     p = doc.add_paragraph()
-    p.style = doc.styles["Normal"]
+    p.style = doc.styles["Heading 1"]
     add_bottom_border(p)
 
     run = p.add_run("LIST OF FIGURES")
@@ -449,10 +503,16 @@ def add_list_of_figures():
 
     doc.add_page_break()
 
+
 # ======================================================
-# BODY TEXT
+# SMART BODY TEXT (DYNAMIC INDENTATION BASED ON HEADING LEVEL)
 # ======================================================
-def add_body_text(text):
+def add_body_text(text, level=2):
+    """
+    Adds body text paragraph.
+    - If under Heading 1 or 2 (level <= 2): Indent is 0.5 inches.
+    - If under Heading 3/Subheading (level >= 3): Indent is 0.75 inches to match heading text.
+    """
     p = doc.add_paragraph()
     run = p.add_run(text)
     force_times_new_roman(run)
@@ -464,7 +524,13 @@ def add_body_text(text):
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
     pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    pf.first_line_indent = Inches(0.5)
+    
+    # DYNAMIC INDENTATION RULE:
+    if level >= 3:
+        pf.first_line_indent = Inches(0.75)  # Heading 3 ke niche alignment behtar karne ke liye
+    else:
+        pf.first_line_indent = Inches(0.5)   # Normal/Heading 2 ke niche ke liye
+        
     return p
 
 # ======================================================
@@ -641,7 +707,7 @@ def add_custom_table(data, columns, caption=None):
 
 def add_list_of_tables():
     p = doc.add_paragraph()
-    p.style = doc.styles["Normal"]
+    p.style = doc.styles["Heading 1"]
     add_bottom_border(p) # Using your existing border helper
 
     run = p.add_run("LIST OF TABLES")
@@ -732,7 +798,7 @@ add_body_text(
 )
 
 add_body_text(
-    "This chapter presents an overview of the proposed system, including its objectives, purpose, stakeholders, expected benefits, and background study. It provides a foundation for understanding  the project and explains the motivation behind developing an automated solution for university management."
+    "This chapter presents an overview of the proposed system, including its objectives, purpose, stakeholders, expected benefits, and background study. It provides a foundation for understanding the project and explains the motivation behind developing an automated solution for university management."
 )
 
 
@@ -853,19 +919,30 @@ add_figure("images/login.jpg", "Signup Screen")
 
 add_heading("FR01 – User Authentication", 3)
 add_body_text(
-    "The system shall provide a secure authentication mechanism for all authorized users. Every user must log in using a valid username and password before accessing the application. The system shall verify user credentials and grant access according to predefined roles such as Administrator, Faculty Member, or Student."
+    "The system shall provide a secure authentication mechanism for all authorized users. Every user must log in using a valid username and password before accessing the application. The system shall verify user credentials and grant access according to predefined roles such as Administrator, Faculty Member, or Student.",level=3
 )
+
+# Adding Level 1 Bullets (Main bullets)
+add_bullet_point("Login with username and password.", level=1)
+add_bullet_point("Role-based access control for different users.", level=1)
+
+# Adding Level 2 Bullets (Nested bullets)
+add_bullet_point("Administrator access.", level=2)
+add_bullet_point("Faculty access.", level=2)
+add_bullet_point("Student access.", level=2)
+
+add_bullet_point("Password encryption using SHA-256.", level=1)
 
 
 add_heading("FR02 – Student Management", 3)
 add_body_text(
-    "The system shall provide comprehensive student management functionality that enables administrators to register new students, update student profiles, manage enrollment information, and maintain complete academic records. Student information shall be stored in a centralized database to ensure consistency and accuracy."
+    "The system shall provide comprehensive student management functionality that enables administrators to register new students, update student profiles, manage enrollment information, and maintain complete academic records. Student information shall be stored in a centralized database to ensure consistency and accuracy.",level=3
 )
 
 
 add_heading("FR03 – Report Generation", 3)
 add_body_text(
-    "The system shall generate various academic and administrative reports required by university management. These reports may include student enrollment statistics, attendance reports, examination results, faculty workload summaries, and departmental performance reports."
+    "The system shall generate various academic and administrative reports required by university management. These reports may include student enrollment statistics, attendance reports, examination results, faculty workload summaries, and departmental performance reports.",level=3
 )
 
 
@@ -876,16 +953,16 @@ add_body_text(
 
 add_heading("NFR01 – Performance", 3)
 add_body_text(
-    "The proposed system shall provide fast response times during normal operation. User requests such as login, searching records, generating reports, and retrieving information should be processed efficiently without noticeable delays."
+    "The proposed system shall provide fast response times during normal operation. User requests such as login, searching records, generating reports, and retrieving information should be processed efficiently without noticeable delays.",level=3
 )
 add_heading("NFR02 – Security", 3)
 add_body_text(
-    "The system shall ensure the confidentiality, integrity, and security of institutional data through proper authentication and authorization mechanisms. User passwords shall be stored securely using encryption or hashing techniques, and role-based access control shall prevent unauthorized access to sensitive information."
+    "The system shall ensure the confidentiality, integrity, and security of institutional data through proper authentication and authorization mechanisms. User passwords shall be stored securely using encryption or hashing techniques, and role-based access control shall prevent unauthorized access to sensitive information.",level=3
 )
 
 add_heading("NFR03 – Reliability", 3)
 add_body_text(
-    "The proposed system shall provide reliable services with minimal downtime during normal operation. Proper exception handling and error recovery mechanisms shall be implemented to ensure uninterrupted access to system functionalities."
+    "The proposed system shall provide reliable services with minimal downtime during normal operation. Proper exception handling and error recovery mechanisms shall be implemented to ensure uninterrupted access to system functionalities.",level=3
 )
 
 # ======================================================
